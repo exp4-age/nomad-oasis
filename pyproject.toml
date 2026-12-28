@@ -20,7 +20,14 @@ dynamic = ["version"]
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
-dependencies = ["nomad-lab[parsing, infrastructure]==2.0.2", "setuptools"]
+dependencies = [
+  "nomad-lab[parsing, infrastructure]==2.0.2",
+  "setuptools",
+  # orjson has unpatched RCE/JSON forgery bugs (CVE-2026-111182, -111186, -111189, -120505, -120506) and
+  # no fixed release. The extra redirects `import orjson` to the patched fork, also in dependencies.
+  # The fork is maintained until 2027-05-31.
+  "meteorjson[orjson]>=3.13,<4",
+]
 
 [project.urls]
 repository = "https://github.com/exp4-age/nomad-oasis"
@@ -39,6 +46,8 @@ cpu-action = []
 dev = ["nomad-lab[infrastructure, dev]==2.0.2"]
 
 [tool.uv]
+# replaced by meteorjson, see dependencies
+exclude-dependencies = ["orjson"]
 extra-index-url = [
   "https://gitlab.mpcdf.mpg.de/api/v4/projects/2187/packages/pypi/simple",
 ]
