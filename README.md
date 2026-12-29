@@ -472,6 +472,64 @@ By default, documentation is built using the [nomad-docs](https://github.com/exp
 
 This setup ensures that your custom documentation is used when building your Oasis.
 
+## Restricting uploads to a group
+
+Everybody with a NOMAD account can log in to this Oasis and read what is public or shared
+with them. Only the users listed in `.env` can upload, edit and start Jupyter:
+
+```sh
+NOMAD_AUTH_AUTHORIZED_USERS=["username1","username2"]
+NOMAD_AUTH_REJECT_UNAUTHORIZED_USERS=false
+```
+
+Keep the second line. Without it, everybody who is not on the list is locked out completely.
+
+NOMAD does not connect this list to its user groups. `scripts/sync-upload-group.sh` does: it
+copies the members of one group into the list and recreates `app`, `worker` and `north`. With
+the script in the crontab, **you only add or remove people in the NOMAD group**. Do not edit
+the list by hand, the next run overwrites it.
+
+> [!IMPORTANT]
+> Owners and maintainers of the group decide who can upload.
+
+### Setup
+
+1. Add the two lines above to `.env`, with at least your own username.
+
+2. Get the group id:
+
+    ```sh
+    docker exec nomad_oasis_mongo mongosh --quiet nomad_oasis_v1 \
+      --eval 'db.user_group.find().forEach(g => print(g._id, g.group_name))'
+    ```
+
+3. See what would change:
+
+    ```sh
+    scripts/sync-upload-group.sh --check GROUP_ID
+    ```
+
+4. From the top directory of this repository, add it to the crontab, here every 10 minutes:
+
+    ```sh
+    (crontab -l 2>/dev/null; echo "*/10 * * * * $(realpath scripts/sync-upload-group.sh) GROUP_ID >> $HOME/sync-upload-group.log 2>&1") | crontab -
+    ```
+
+### What to expect
+
+- A change restarts NOMAD, so it is unavailable for about a minute. Without a change, nothing
+  restarts and nothing is logged.
+- While uploads are being processed, the change waits.
+- While a Jupyter session is open, upload rights change but `north` keeps the old list, because
+  recreating it would end the session. Somebody new may have to wait for Jupyter, and somebody
+  removed keeps a running session.
+- If a group member cannot be looked up, for example because the user management is
+  unreachable, the list stays as it is.
+- If NOMAD does not start with the new list, the script restores the old one (also kept as
+  `.env.previous`) and does not try that list again until you delete `.env.sync-failed`.
+- If a new image was pulled but not deployed yet, the script stops with an error instead of
+  deploying it.
+
 ## Backing up the Oasis
 
 For detailed instructions on backing up the data on your Oasis we recommend reading the
