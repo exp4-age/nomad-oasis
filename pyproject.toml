@@ -51,7 +51,11 @@ exclude-dependencies = ["orjson"]
 extra-index-url = [
   "https://gitlab.mpcdf.mpg.de/api/v4/projects/2187/packages/pypi/simple",
 ]
-constraint-dependencies = ["hyperspy>=1.7.6"]
+constraint-dependencies = [
+  "hyperspy>=1.7.6",
+  # numpy 2 is a separate change that needs its own check of the analysis results
+  "numpy<2",
+]
 prerelease = "if-necessary-or-explicit"
 
 [tool.setuptools.packages.find]
