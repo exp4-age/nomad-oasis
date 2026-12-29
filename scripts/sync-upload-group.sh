@@ -1,18 +1,18 @@
 #!/bin/bash
-# Give the members of one NOMAD user group write access to this Oasis.
+# Give the members of one or more NOMAD user groups write access to this Oasis.
 #
-#   scripts/sync-upload-group.sh GROUP_ID           apply changes
-#   scripts/sync-upload-group.sh --check GROUP_ID   only show what would change
+#   scripts/sync-upload-group.sh GROUP_ID...           apply changes
+#   scripts/sync-upload-group.sh --check GROUP_ID...   only show what would change
 #
 # NOMAD cannot restrict uploads to a group, only to a list of usernames
-# (auth.authorized_users). This script copies the group members into
+# (auth.authorized_users). This script copies the members of all given groups into
 # NOMAD_AUTH_AUTHORIZED_USERS in .env and recreates the services that use it.
-# See "Restricting uploads to a group" in the README.
+# See "Restricting uploads to groups" in the README.
 set -euo pipefail
 cd "$(dirname "$(realpath "$0")")/.."
 
 check=; [ "${1:-}" = --check ] && { check=1; shift; }
-group=${1:?usage: $0 [--check] GROUP_ID}
+: "${1:?usage: $0 [--check] GROUP_ID...}"
 var=NOMAD_AUTH_AUTHORIZED_USERS
 failed=.env.sync-failed
 
@@ -25,8 +25,8 @@ grep -qi '^NOMAD_AUTH_REJECT_UNAUTHORIZED_USERS=false$' .env ||
   die ".env needs NOMAD_AUTH_REJECT_UNAUTHORIZED_USERS=false, otherwise everybody else is locked out"
 
 # One line: the usernames as JSON, then the number of uploads/entries in processing.
-# Any user that cannot be looked up is an error, so an outage never removes people.
-out=$(docker compose exec -T app python -W ignore - "$group" 2>/dev/null <<'EOF'
+# Any group or user that cannot be looked up is an error, so an outage never removes people.
+out=$(docker compose exec -T app python -W ignore - "$@" 2>/dev/null <<'EOF'
 import json, re, sys
 from nomad import infrastructure
 infrastructure.setup()
@@ -34,14 +34,14 @@ from nomad.datamodel import User
 from nomad.mongo.groups import get_mongo_user_group
 from nomad.processing import Entry, Upload
 
-group = get_mongo_user_group(sys.argv[1])
-names = sorted({User.get(user_id=m.user_id).username.lower() for m in group.members_info})
+ids = {m.user_id for g in sys.argv[1:] for m in get_mongo_user_group(g).members_info}
+names = sorted({User.get(user_id=i).username.lower() for i in ids})
 assert names and all(re.fullmatch(r'[a-z0-9._@+-]+', n) for n in names)
 done = ['SUCCESS', 'FAILURE', 'READY']
 busy = sum(c.objects(process_status__nin=done).count() for c in (Upload, Entry))
 print('SYNC', json.dumps(names, separators=(',', ':')), busy)
 EOF
-) || die "cannot read group $group from the app service"
+) || die "cannot read group $* from the app service"
 read -r _ users busy <<< "$(grep '^SYNC ' <<< "$out")"
 [ -n "${busy:-}" ] || die "unexpected answer from the app service"
 
@@ -63,7 +63,7 @@ for s in app worker north; do
 done
 
 if [ -n "$check" ]; then
-  log "group: $users"; log ".env:  $(sed -n "s/^$var=//p" .env)"
+  log "groups: $users"; log ".env:   $(sed -n "s/^$var=//p" .env)"
   log "to recreate: ${stale[*]:-nothing}, in processing: $busy"; exit 0
 fi
 [ ${#stale[@]} -gt 0 ] || exit 0
